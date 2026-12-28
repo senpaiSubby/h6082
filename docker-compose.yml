@@ -25,8 +25,43 @@ services:
       # {{sys}} disk: an EMPTY directory on the host root disk (statvfs only, no data)
       - ${H6082_DISK_ROOT:-/var/empty}:/host/disk/root:ro
     # checks of services running directly on the host: http://host.docker.internal:<port>
+    # the tailnet names (*.grafted.sh) are MagicDNS-only, so pin them to the tailnet IP
+    # (ufw allows this container's subnet to reach 100.65.144.84 tcp — "h6082 status checks")
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      - "autolog.grafted.sh:100.65.144.84"
+      - "morrow.grafted.sh:100.65.144.84"
+      - "nomm.grafted.sh:100.65.144.84"
+      - "kept.grafted.sh:100.65.144.84"
+      - "rite.grafted.sh:100.65.144.84"
+      - "folio.grafted.sh:100.65.144.84"
+      - "actual.grafted.sh:100.65.144.84"
+      - "vaultwarden.grafted.sh:100.65.144.84"
+      - "sync.grafted.sh:100.65.144.84"
+      - "paperless.grafted.sh:100.65.144.84"
+      - "linkwarden.grafted.sh:100.65.144.84"
+      - "stirling.grafted.sh:100.65.144.84"
+      - "immich.grafted.sh:100.65.144.84"
+      - "erugo.grafted.sh:100.65.144.84"
+      - "jellyfin.grafted.sh:100.65.144.84"
+      - "seerr.grafted.sh:100.65.144.84"
+      - "sonarr.grafted.sh:100.65.144.84"
+      - "radarr.grafted.sh:100.65.144.84"
+      - "prowlarr.grafted.sh:100.65.144.84"
+      - "clonarr.grafted.sh:100.65.144.84"
+      - "qbit.grafted.sh:100.65.144.84"
+      - "dockge.grafted.sh:100.65.144.84"
+      - "dozzle.grafted.sh:100.65.144.84"
+      - "git.grafted.sh:100.65.144.84"
+      - "backrest.grafted.sh:100.65.144.84"
+      - "kuma.grafted.sh:100.65.144.84"
+      - "healthchecks.grafted.sh:100.65.144.84"
+      - "releasewatcher.grafted.sh:100.65.144.84"
+      - "adguard.grafted.sh:100.65.144.84"
+      - "searxng.grafted.sh:100.65.144.84"
+      - "speedtest.grafted.sh:100.65.144.84"
+      - "it-tools.grafted.sh:100.65.144.84"
+      - "omc.grafted.sh:100.65.144.84"
     # hardening: read-only file system (writes only to content/ and /tmp),
     # no capabilities, no privilege escalation, memory and process limits
     read_only: true
