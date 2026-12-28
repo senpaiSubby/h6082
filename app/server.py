@@ -4189,6 +4189,16 @@ def preview_meta(cfg, title):
     return "\n".join(out)
 
 
+def active_theme(cfg):
+    """The theme config is actually showing now (auto resolves through auto_dark)."""
+    T = themes(cfg)
+    th = cfg["theme"]
+    name = th["default"]
+    if name not in T:
+        name = th["auto_dark"] if name == "auto" else "obsidian"
+    return T.get(name) or T["obsidian"]
+
+
 def page(cfg, title, body, scripts="", body_class=""):
     if DEMO and "embed" not in body_class.split():   # no bar inside the editor's preview
         body = (f'<div class="demo-bar"><span>{t(cfg, "demo_bar")}</span><span class="demo-count"></span>'
@@ -4197,6 +4207,7 @@ def page(cfg, title, body, scripts="", body_class=""):
         scripts = DEMO_JS.replace("__LANGS__", json.dumps(list(LANGS))) + scripts
     scripts = scripts.replace("__NONCE__", NONCE_PH).replace("__T__", js_strings(cfg))
     theme_js = THEME_JS.replace("__NONCE__", NONCE_PH).replace("__T__", js_strings(cfg))
+    tbg = css_safe(active_theme(cfg)["bg"])
     return f"""<!doctype html>
 <html lang="{cur_lang(cfg)}" data-theme="__THEME__">
 <head>
@@ -4205,6 +4216,10 @@ def page(cfg, title, body, scripts="", body_class=""):
 <title>{html.escape(title)}</title>
 {preview_meta(cfg, title)}
 <link rel="icon" href="{favicon(cfg)}">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="{tbg}">
+<link rel="apple-touch-icon" href="/static/img/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="/static/style.css?v={mtime(STATIC / 'style.css')}">
 <link rel="stylesheet" id="themes-css" href="/themes.css?v={_cfg['mtime']}">
 <style id="vars">{css_vars(cfg)}</style>
@@ -5852,6 +5867,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._events()
         if path == "/themes.css":
             return self._themes_css()
+        if path == "/manifest.webmanifest":
+            return self._manifest()
         if path.startswith("/media/"):
             name = path[len("/media/"):]
             f = MEDIA / name if (MEDIA / name).is_file() else DEFAULTS_DIR / "media" / name
@@ -5910,6 +5927,35 @@ class Handler(BaseHTTPRequestHandler):
                 hit = (key, themes_css(cfg).encode())
                 _cache["themes.css"] = hit
         self._send(200, hit[1], "text/css; charset=utf-8", "public, max-age=86400")
+
+    def _manifest(self):
+        """PWA web app manifest, built from the live config (title, active theme colour)."""
+        with _lock:
+            cfg = load_config()
+            key = ("manifest", _cfg["mtime"])
+            hit = _cache.get("manifest")
+            if not hit or hit[0] != key:
+                th = active_theme(cfg)
+                name = str(cfg["page"]["title"] or "dashboard")
+                data = {
+                    "name": name,
+                    "short_name": name,
+                    "description": str(cfg["page"].get("description") or ""),
+                    "start_url": "/",
+                    "scope": "/",
+                    "display": "standalone",
+                    "background_color": css_safe(th["bg"]),
+                    "theme_color": css_safe(th["bg"]),
+                    "icons": [
+                        {"src": "/static/img/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                        {"src": "/static/img/icon.png", "sizes": "512x512", "type": "image/png"},
+                        {"src": "/static/img/icon.png", "sizes": "512x512", "type": "image/png",
+                         "purpose": "maskable"},
+                    ],
+                }
+                hit = (key, json.dumps(data).encode())
+                _cache["manifest"] = hit
+        self._send(200, hit[1], "application/manifest+json", "no-cache")
 
     def do_HEAD(self):
         self.do_GET()
