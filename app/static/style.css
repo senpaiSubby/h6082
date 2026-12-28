@@ -5,6 +5,8 @@
 @font-face { font-family: "JetBrains Mono"; src: url(/static/fonts/JetBrainsMono-Bold.woff2) format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url(/static/fonts/JetBrainsMono-Italic.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url(/static/fonts/JetBrainsMono-BoldItalic.woff2) format("woff2"); font-weight: 700; font-style: italic; font-display: swap; }
+/* Manrope (OFL) — added for Kory's dashboard so the body matches Homepage's font (2026-12-27). */
+@font-face { font-family: "Manrope"; src: url(/static/fonts/Manrope.woff2) format("woff2"); font-weight: 200 800; font-style: normal; font-display: swap; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { color-scheme: var(--scheme, dark); }
