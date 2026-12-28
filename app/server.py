@@ -5760,9 +5760,12 @@ class Handler(BaseHTTPRequestHandler):
         proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
         return f"{proto if proto in ('http', 'https') else 'http'}://{host}"
 
-    def _send(self, code, body, ctype, cache="no-cache"):
+    def _send(self, code, body, ctype, cache="no-cache", etag=None):
+        if etag and code == 200 and \
+                etag in {t.strip() for t in (self.headers.get("If-None-Match") or "").split(",")}:
+            code, body = 304, b""   # unchanged — the browser keeps its copy
         csp = None
-        if ctype.startswith("text/html"):
+        if code != 304 and ctype.startswith("text/html"):
             body = body.replace(b'data-theme="__THEME__"', f'data-theme="{self._theme()}"'.encode(), 1)
             body = body.replace(f'content="{ORIGIN_PH}/'.encode(), f'content="{self._origin()}/'.encode(), 1)
             nonce = secrets.token_urlsafe(16)
@@ -5770,13 +5773,16 @@ class Handler(BaseHTTPRequestHandler):
             csp = (f"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
                    "img-src 'self' data: https: http:; connect-src 'self'; frame-src 'self'; "
                    "frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'")
-        elif ctype.startswith("image/"):
+        elif code != 304 and ctype.startswith("image/"):
             # an image opened directly (mainly SVG) must not run scripts or load anything
             csp = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
         self.send_response(code)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
+        if code != 304:
+            self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
@@ -5851,8 +5857,12 @@ class Handler(BaseHTTPRequestHandler):
             f = MEDIA / name if (MEDIA / name).is_file() else DEFAULTS_DIR / "media" / name
             if MEDIA_RE.match(name) and f.is_file() and f.resolve().parent in (MEDIA.resolve(),
                                                                               (DEFAULTS_DIR / "media").resolve()):
-                # no-cache: own images change and the change should show at once
-                return self._send(200, f.read_bytes(), MIME.get(f.suffix.lower(), "application/octet-stream"))
+                # no-cache: own images change and the change should show at once;
+                # etag (mtime+size) lets an unchanged image come back as 304 instead of a re-download
+                st = f.stat()
+                etag = f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+                return self._send(200, f.read_bytes(), MIME.get(f.suffix.lower(), "application/octet-stream"),
+                                  etag=etag)
             return self._send(404, b"404\n", "text/plain")
         if path.startswith("/static/"):
             f = (STATIC / path[len("/static/"):]).resolve()
