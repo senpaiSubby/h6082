@@ -78,7 +78,7 @@ RESERVED = {"static", "events", "healthz", "edit", "api", "history", "media",
             "h6082", "nastaveni",   # old / Czech addresses of the settings page (they redirect to /settings)
             "docs", "dokumentace"}  # old / Czech addresses of the documentation page (-> /documentation)
 MEDIA = CONTENT / "media"                    # own images, served at /media/<file> (falls back to defaults)
-MEDIA_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(svg|png|jpe?g|webp|gif|avif|ico)$", re.I)
+MEDIA_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*\.(svg|png|jpe?g|webp|gif|avif|ico|html)$", re.I)
 SYSTEM = CONTENT / "system"                  # user overrides of built-in pages: system/<lang>/<name>.md
 DEFAULTS_DIR = APP / "defaults"              # shipped with the image: system pages, demo, media, config
 DEFAULT_SYSTEM = DEFAULTS_DIR / "system"
@@ -4937,6 +4937,22 @@ def smart_js(cfg):
     return "window.H6082_SUGGEST = " + json.dumps(conf, ensure_ascii=False).replace("<", "\\u003c") + ";\n" + SMART_JS
 
 
+KIOSK_JS = """/* ?kiosk[=N] — wall mode: click through the tabs every N seconds (default 8). */
+(function () {
+  const p = new URLSearchParams(location.search);
+  if (!p.has('kiosk')) return;
+  const secs = Math.max(3, parseInt(p.get('kiosk'), 10) || 8);
+  setInterval(() => {
+    const tabs = [...document.querySelectorAll('a.tab[href]')];
+    if (tabs.length < 2) return;
+    const cur = tabs.findIndex((t) => t.getAttribute('aria-current') === 'page');
+    const next = tabs[(cur + 1) % tabs.length];
+    location.href = next.getAttribute('href') + location.search;
+  }, secs * 1000);
+})();
+"""
+
+
 def build_tab(cfg, tabs, name, embed, override=None, fid=None):
     md = make_md(cfg)
     src = page_path(cfg, name)
@@ -4964,7 +4980,8 @@ def build_tab(cfg, tabs, name, embed, override=None, fid=None):
     check_s = int(cfg["checks"]["interval_s"]) if cfg["checks"]["enabled"] else 0
     sys_s = int(cfg["system"]["interval_s"]) if cfg["system"]["enabled"] else 0
     scripts = (LIVE_JS if cfg["page"]["live_reload"] else "") + \
-        PAGE_JS.replace("__CHECK_S__", str(check_s)).replace("__SYS_S__", str(sys_s))
+        PAGE_JS.replace("__CHECK_S__", str(check_s)).replace("__SYS_S__", str(sys_s)) + \
+        f'<script nonce="__NONCE__">{KIOSK_JS}</script>'
     if 'class="block editable"' in cols or 'class="livedemo"' in cols:   # smart typing / highlighter
         scripts += f'<script nonce="__NONCE__">{smart_js(cfg)}</script>'
 
@@ -5704,7 +5721,8 @@ def system_info(cfg):
 
 MIME = {".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml",
         ".png": "image/png", ".ico": "image/x-icon", ".js": "text/javascript", ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif"}
+        ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif",
+        ".html": "text/html; charset=utf-8"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -5928,6 +5946,42 @@ class Handler(BaseHTTPRequestHandler):
                 _cache["themes.css"] = hit
         self._send(200, hit[1], "text/css; charset=utf-8", "public, max-age=86400")
 
+    def _share(self):
+        """PWA share target: POST /share (form: title, text, url) → one task line in shared.md.
+
+        The bridge (morrow_daemon -> gen_today.sync_shared) turns each line into a Morrow item
+        and clears it, so shared.md is a short-lived inbox, not a list to manage.
+        """
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            form = parse_qs(self.rfile.read(n).decode("utf-8", "replace"))
+        except Exception:
+            form = {}
+        get = lambda k: form.get(k, [""])[0].strip()
+        line_text = " ".join(p for p in (get("text"), get("url")) if p) or get("title")
+        line_text = " ".join(line_text.split())[:500]
+        saved = bool(line_text)
+        if saved:
+            shared = PAGES / "shared.md"
+            try:
+                if not shared.exists():
+                    shared.write_text(
+                        "// shared from the phone — the bridge files each line into Morrow\n\n",
+                        encoding="utf-8")
+                with open(shared, "a", encoding="utf-8") as fh:
+                    fh.write(f"- [ ] {line_text}\n")
+            except OSError:
+                saved = False
+        log.info("share target: %s (%s)", "saved" if saved else "empty",
+                 (line_text[:60] + "…") if len(line_text) > 60 else line_text)
+        msg = "Saved to homelab ✓ — filed into Morrow" if saved else "Nothing to save."
+        page_html = (f'<!doctype html><meta charset="utf-8">'
+                     f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+                     f'<title>homelab</title><body style="margin:0;display:grid;place-items:center;'
+                     f'min-height:100vh;background:#1e1e1e;color:#d6d4cc;font:16px system-ui">'
+                     f'<p style="font-size:20px">{msg}</p></body>')
+        self._send(200, page_html.encode(), "text/html; charset=utf-8", "no-cache")
+
     def _manifest(self):
         """PWA web app manifest, built from the live config (title, active theme colour)."""
         with _lock:
@@ -5952,6 +6006,13 @@ class Handler(BaseHTTPRequestHandler):
                         {"src": "/static/img/icon.png", "sizes": "512x512", "type": "image/png",
                          "purpose": "maskable"},
                     ],
+                    "shortcuts": [
+                        {"name": "Today", "url": "/today"},
+                        {"name": "Money", "url": "/money"},
+                        {"name": "Garage", "url": "/garage"},
+                    ],
+                    "share_target": {"action": "/share", "method": "POST",
+                                     "params": {"title": "title", "text": "text", "url": "url"}},
                 }
                 hit = (key, json.dumps(data).encode())
                 _cache["manifest"] = hit
@@ -6533,6 +6594,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._api_block()
         if path == "/api/tasks":
             return self._api_tasks()
+        if path == "/share":          # PWA share target: a phone share lands here as a task line
+            return self._share()
         if path in ("/api/history/restore", "/api/history/purge"):
             return self._api_history_write(path.rsplit("/", 1)[1])
         if path == "/api/rename":
